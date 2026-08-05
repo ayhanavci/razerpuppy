@@ -83,6 +83,7 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
         this.logDevelopment(`prefs onIntrospect ${device_serial} found logo rgb interface!`);
         if (bus_logo_rgb_interface.lookup_method('getLogoEffect') !== null) device._has_get_logo_effect_method = true;
         if (bus_logo_rgb_interface.lookup_method('setLogoStatic') !== null) device._has_logo_static_method = true;
+        if (bus_logo_rgb_interface.lookup_method('setLogoWave') !== null) device._has_logo_wave_method = true;
         if (bus_logo_rgb_interface.lookup_method('setLogoSpectrum') !== null) device._has_logo_spectrum_method = true;
         if (bus_logo_rgb_interface.lookup_method('setLogoBrightness') !== null) device._has_logo_brightness_method = true;
         if (bus_logo_rgb_interface.lookup_method('setLogoNone') !== null) device._has_logo_none_method = true;
