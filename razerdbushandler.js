@@ -849,6 +849,35 @@ export class RazerDbusHandler {
 
         });
     }
+    async SetLogoWave(device_serial,
+        set_logo_wave_callback,
+        set_logo_wave_error_callback,
+        direction) {
+        let log_method_name = "SetLogoWave";
+        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
+            try {
+                const parameters = new GLib.Variant('(i)', [direction]);
+
+                connection.call('setLogoWave', parameters,
+                    Gio.DBusCallFlags.NONE, -1, null,
+                    (_source_object, __res, __data) => {
+                        try {
+                            set_logo_wave_callback(device_serial);
+                        }
+                        catch (e) {
+                            logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
+                            set_logo_wave_error_callback(device_serial, e);
+                        }
+
+                    });
+            }
+            catch (e) {
+                logException(`${log_method_name} EXCEPTION: ${e}`);
+                set_logo_wave_error_callback(device_serial, e);
+            }
+
+        });
+    }
     //LOGO LIGHT END
 }
 
@@ -883,6 +912,7 @@ export class RazerDevice {
     _speed = 0;
     _has_get_logo_effect_method = undefined;
     _has_logo_static_method = undefined;
+    _has_logo_wave_method = undefined;
     _has_logo_spectrum_method = undefined;
     _has_logo_brightness_method = undefined;
     _has_logo_none_method = undefined;
