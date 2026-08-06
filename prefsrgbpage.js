@@ -4,24 +4,29 @@ import Gdk from 'gi://Gdk';
 import * as Constants from "./constants.js";
 import { gettext as _, } from "resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js";
 import * as RazerDbusHandler from './razerdbushandler.js'
-    
+
 export const RgbPageHandler = class RgbPageHandler {
     constructor(razerpuppyPrefs) {
         this._razerpuppyPrefs = razerpuppyPrefs;
         this._window = razerpuppyPrefs._window;
-        this._schema = razerpuppyPrefs.getSettings();      
-    }   
+        this._schema = razerpuppyPrefs.getSettings();
+        this._added_device_serials = new Set();
+        // One entry per zone group currently shown on the page, for the
+        // currently selected device. Rebuilt from scratch on every device
+        // selection change, since the set of zones (and their widgets)
+        // varies per device.
+        this._zone_groups = [];
+    }
     createPage() {
-        this._razer_dbus = new RazerDbusHandler.RazerDbusHandler();        
+        this._razer_dbus = new RazerDbusHandler.RazerDbusHandler();
         this._logoRgbPrefPage = new Adw.PreferencesPage();
         this._logoRgbPrefPage.title = _("RGB Lighting");
         this._logoRgbPrefPage.icon_name = Constants.ICON_RGB_LIGHTING;
 
         this._window.add(this._logoRgbPrefPage);
-        this._rows = [];
 
-        this._deviceListGroup = new Adw.PreferencesGroup({ title: _("Select a device with RGB lighting") });        
-        this._logoRgbPrefPage.add(this._deviceListGroup);        
+        this._deviceListGroup = new Adw.PreferencesGroup({ title: _("Select a device with RGB lighting") });
+        this._logoRgbPrefPage.add(this._deviceListGroup);
 
         this._dropdowndevices = new Gtk.DropDown();
         this._combo_strings = new Gtk.StringList();
@@ -29,29 +34,69 @@ export const RgbPageHandler = class RgbPageHandler {
 
         this._dropdowndevices.set_margin_bottom(15);
         this._deviceListGroup.add(this._dropdowndevices);
-        
-        this._dropdowneffects = new Gtk.DropDown();
-        this._combo_effect_strings = new Gtk.StringList();
-        this._combo_effect_strings.append("Off");
-        this._combo_effect_strings.append("Static");
-        this._combo_effect_strings.append("Breath Single");
-        this._combo_effect_strings.append("Breathe Dual");
-        this._combo_effect_strings.append("Breathe Random");
-        this._combo_effect_strings.append("Spectrum");
-        this._combo_effect_strings.append("Reactive");
-        this._dropdowneffects.set_model(this._combo_effect_strings);
 
-        this._pick_color_button1 = new Gtk.ColorDialogButton();
-        let colorDialog = new Gtk.ColorDialog();
-        this._pick_color_button1.set_dialog(colorDialog);
-        this._pick_color_button1.set_rgba(new Gdk.RGBA({ red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0 }));
+        this._dropdowndevices.connect("notify::selected-item", (_dropdown, _spec) => {
+            this.rebuildZoneGroups(this.getSelectedDevice());
+        });
+    }
 
-        this._pick_color_button2 = new Gtk.ColorDialogButton();
-        let colorDialog2 = new Gtk.ColorDialog();
-        this._pick_color_button2.set_dialog(colorDialog2);
-        this._pick_color_button2.set_rgba(new Gdk.RGBA({ red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0 }));
+    // Tears down the previous device's zone groups and builds one
+    // Adw.PreferencesGroup per RGB zone the given device actually has, each
+    // with its own effect dropdown, color pickers, and brightness slider —
+    // all visible at once, no zone picker needed.
+    rebuildZoneGroups(device) {
+        for (const zone_group of this._zone_groups) {
+            this._logoRgbPrefPage.remove(zone_group.group);
+        }
+        this._zone_groups = [];
 
-        this._colors_box = new Gtk.Box({
+        if (device === null) return;
+
+        let visible_zones = Constants.SUPPORTED_LIGHTING_ZONES.filter(
+            (zone) => device._lighting_zones[zone.interfaceSuffix]?.hasEffect);
+        let needs_separator = visible_zones.some((zone) => zone.isBroadcast)
+            && visible_zones.some((zone) => !zone.isBroadcast);
+        let separator_added = false;
+
+        for (const zone of visible_zones) {
+            if (needs_separator && !separator_added && !zone.isBroadcast) {
+                let separator = new Adw.PreferencesGroup({ title: _("Individual Zones") });
+                this._zone_groups.push({ group: separator });
+                this._logoRgbPrefPage.add(separator);
+                separator_added = true;
+            }
+            let zone_group = this.buildZoneGroup(device, zone);
+            this._zone_groups.push(zone_group);
+            this._logoRgbPrefPage.add(zone_group.group);
+        }
+    }
+
+    buildZoneGroup(device, zone) {
+        let group = new Adw.PreferencesGroup({ title: zone.label });
+        if (zone.description) {
+            group.set_description(zone.description);
+        }
+
+        let dropdowneffects = new Gtk.DropDown();
+        let combo_effect_strings = new Gtk.StringList();
+        combo_effect_strings.append("Off");
+        combo_effect_strings.append("Static");
+        combo_effect_strings.append("Breath Single");
+        combo_effect_strings.append("Breathe Dual");
+        combo_effect_strings.append("Breathe Random");
+        combo_effect_strings.append("Spectrum");
+        combo_effect_strings.append("Reactive");
+        dropdowneffects.set_model(combo_effect_strings);
+
+        let pick_color_button1 = new Gtk.ColorDialogButton();
+        pick_color_button1.set_dialog(new Gtk.ColorDialog());
+        pick_color_button1.set_rgba(new Gdk.RGBA({ red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0 }));
+
+        let pick_color_button2 = new Gtk.ColorDialogButton();
+        pick_color_button2.set_dialog(new Gtk.ColorDialog());
+        pick_color_button2.set_rgba(new Gdk.RGBA({ red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0 }));
+
+        let colors_box = new Gtk.Box({
             orientation: Gtk.Orientation.HORIZONTAL,
             "spacing": 10,
             "margin-start": 0,
@@ -59,180 +104,178 @@ export const RgbPageHandler = class RgbPageHandler {
             "margin-top": 0,
             "margin-bottom": 0,
         });
-        
-        this._colors_box.append(this._dropdowneffects);
-        this._colors_box.append(this._pick_color_button1);
-        this._colors_box.append(this._pick_color_button2);
-        
-        this._logoRgbGroup = new Adw.PreferencesGroup();
-        this._logoRgbPrefPage.add(this._logoRgbGroup);
-        this._logoRgbGroup.add(this._colors_box);
-                
-        this._update_device_rgb_button = new Gtk.Button({
-            halign: Gtk.Align.START,
-            hexpand: false,
-            label: _("Write to Device")
+        colors_box.append(dropdowneffects);
+        colors_box.append(pick_color_button1);
+        colors_box.append(pick_color_button2);
+        group.add(colors_box);
+
+        let brightness_label = new Gtk.Label();
+        brightness_label.set_text(_("Brightness"));
+        group.add(brightness_label);
+        let brightness_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5);
+        brightness_scale.set_valign(Gtk.Align.START);
+        brightness_scale.set_digits(3);
+        group.add(brightness_scale);
+
+        let zone_group = {
+            group, dropdowneffects, pick_color_button1, pick_color_button2, brightness_scale,
+            device, zone,
+        };
+
+        // Populate from the last-fetched state before wiring signals, so
+        // restoring the current state doesn't itself trigger a write-back.
+        let zone_state = device._lighting_zones[zone.interfaceSuffix];
+        let effect_index = this.findIndexOfEffect(zone_state.effect);
+        dropdowneffects.set_selected(effect_index);
+        this.updateColorPickerVisibility(zone_group, effect_index);
+        brightness_scale.set_value(zone_state.brightness);
+        pick_color_button1.set_rgba(new Gdk.RGBA({
+            red: zone_state.color1[0] / 255,
+            green: zone_state.color1[1] / 255,
+            blue: zone_state.color1[2] / 255,
+            alpha: 1.0 }));
+        pick_color_button2.set_rgba(new Gdk.RGBA({
+            red: zone_state.color2[0] / 255,
+            green: zone_state.color2[1] / 255,
+            blue: zone_state.color2[2] / 255,
+            alpha: 1.0 }));
+
+        dropdowneffects.connect("notify::selected-item", () => {
+            this.changeLightingEffect(zone_group);
         });
-        this._brightness_label = new Gtk.Label();
-        this._brightness_label.set_text(_("Brightness"));
-        this._logoRgbGroup.add(this._brightness_label);
-        this._brightness_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5);
-        this._brightness_scale.set_valign(Gtk.Align.START);  // Set vertical alignment
-        this._brightness_scale.set_value(50);                // Set initial value
-        this._brightness_scale.set_digits(3);                // Set number of decimal places      
-        this._logoRgbGroup.add(this._brightness_scale);
-        this._logoRgbGroup.hide();
-        
-        this._dropdowndevices.connect("notify::selected-item", (_dropdown, _spec) => {
-            let device = this.getSelectedDevice();
-            if (device !== null) {                                
-                let effect_index = this.findIndexOfEffect(device._effect);
-                //console.error(`SELECTION CHANGE ${device._color1[0]} ${device._color1[1]} ${device._color1[2]} - ${device._color2[0]} ${device._color2[1]} ${device._color2[2]} effect:${device._effect} index:${effect_index}`)
-                this._dropdowneffects.set_selected(effect_index);
-                this.showHideColorPickers(effect_index);
-                this._brightness_scale.set_value(device._brightness);
-                
-                this._pick_color_button1.set_rgba(new Gdk.RGBA({ 
-                    red: device._color1[0] / 255, 
-                    green: device._color1[1] / 255, 
-                    blue: device._color1[2] / 255, 
-                    alpha: 1.0 }));
-                this._pick_color_button2.set_rgba(new Gdk.RGBA({ 
-                    red: device._color2[0] / 255, 
-                    green: device._color2[1] / 255, 
-                    blue: device._color2[2] / 255, 
-                    alpha: 1.0 }));    
-                                        
-            }
+        pick_color_button1.connect("notify::rgba", () => {
+            this.changeLightingEffect(zone_group);
         });
-        this._dropdowneffects.connect("notify::selected-item", (_dropdown, _spec) => {     
-            this.changeLightingEffect();              
+        pick_color_button2.connect("notify::rgba", () => {
+            this.changeLightingEffect(zone_group);
         });
-        this._pick_color_button1.connect("notify::rgba", (_button, _spec) => {     
-            this.changeLightingEffect();
-        });
-        this._pick_color_button2.connect("notify::rgba", (_button, _spec) => {     
-            this.changeLightingEffect();
-        });
-        this._brightness_scale.connect("value-changed", () => {                
-            let device = this.getSelectedDevice();
-            if (device === null) return; 
-            this._razer_dbus.SetLogoBrightness(
+        brightness_scale.connect("value-changed", () => {
+            this._razer_dbus.SetZoneBrightness(
                 device._device_serial,
-                this.onLogoBrightness,
-                this.onLogoBrightnessError,
-                this._brightness_scale.get_value()
+                zone,
+                this.onZoneBrightnessWritten,
+                this.onZoneBrightnessWrittenError,
+                brightness_scale.get_value()
             );
         });
+
+        return zone_group;
     }
-   
-    findIndexOfEffect(effect) {        
+
+    findIndexOfEffect(effect) {
         if (effect === "none") return 0;
         if (effect === "static") return 1;
         if (effect === "breathSingle") return 2;
         if (effect === "breathDual") return 3;
         if (effect === "breathRandom") return 4;
         if (effect === "spectrum") return 5;
-        if (effect === "reactive") return 6;    
+        if (effect === "reactive") return 6;
         return 0;
     }
-    showHideColorPickers(effect_index) {        
+    updateColorPickerVisibility(zone_group, effect_index) {
+        let { pick_color_button1, pick_color_button2 } = zone_group;
         if (effect_index === 0) {//None
-            this._pick_color_button1.hide();
-            this._pick_color_button2.hide();
-        }         
+            pick_color_button1.hide();
+            pick_color_button2.hide();
+        }
         else if (effect_index === 1) {//static
-            this._pick_color_button1.show();
-            this._pick_color_button2.hide();
+            pick_color_button1.show();
+            pick_color_button2.hide();
         }
         else if (effect_index === 2) {//breathe single
-            this._pick_color_button1.show();
-            this._pick_color_button2.hide();
+            pick_color_button1.show();
+            pick_color_button2.hide();
         }
         else if (effect_index === 3) {//breathe dual
-            this._pick_color_button1.show();
-            this._pick_color_button2.show();
+            pick_color_button1.show();
+            pick_color_button2.show();
         }
         else if (effect_index === 4) {//breathe random
-            this._pick_color_button1.hide();
-            this._pick_color_button2.hide();
+            pick_color_button1.hide();
+            pick_color_button2.hide();
         }
         else if (effect_index === 5) {//spectrum
-            this._pick_color_button1.hide();
-            this._pick_color_button2.hide();                        
+            pick_color_button1.hide();
+            pick_color_button2.hide();
         }
         else if (effect_index === 6) {//reactive
-            this._pick_color_button1.show();
-            this._pick_color_button2.hide();
+            pick_color_button1.show();
+            pick_color_button2.hide();
         }
     }
-    changeLightingEffect() { 
-        let device = this.getSelectedDevice();
-        if (device === null) return;
-        let effect_index = this._dropdowneffects.get_selected();
-        this.showHideColorPickers(effect_index);        
-        //console.error(`changeLightingEffect ${device._device_serial} ${effect_index}`);      
+    changeLightingEffect(zone_group) {
+        let { device, zone, dropdowneffects, pick_color_button1, pick_color_button2 } = zone_group;
+        let effect_index = dropdowneffects.get_selected();
+        this.updateColorPickerVisibility(zone_group, effect_index);
+        //console.error(`changeLightingEffect ${device._device_serial} ${zone.interfaceSuffix} ${effect_index}`);
         if (effect_index === 0) {//None
-            this._razer_dbus.SetLogoNone(
+            this._razer_dbus.SetZoneNone(
                 device._device_serial,
-                this.onLogoNone.bind(this),
-                this.onLogoNoneError.bind(this)
+                zone,
+                this.onZoneNone.bind(this),
+                this.onZoneNoneError.bind(this)
             );
-        }         
+        }
         else if (effect_index === 1) {//static
-            let color1_rgba = this._pick_color_button1.get_rgba();
-            
-            this._razer_dbus.SetLogoStatic(
+            let color1_rgba = pick_color_button1.get_rgba();
+
+            this._razer_dbus.SetZoneStatic(
                 device._device_serial,
-                this.onLogoStatic.bind(this),
-                this.onLogoStaticError.bind(this),
-                color1_rgba.red * 255, color1_rgba.green * 255, color1_rgba.blue * 255,                
+                zone,
+                this.onZoneStatic.bind(this),
+                this.onZoneStaticError.bind(this),
+                color1_rgba.red * 255, color1_rgba.green * 255, color1_rgba.blue * 255,
             );
         }
         else if (effect_index === 2) {//breathe single
-            let color1_rgba = this._pick_color_button1.get_rgba();
-            
-            this._razer_dbus.SetLogoBreathSingle(
+            let color1_rgba = pick_color_button1.get_rgba();
+
+            this._razer_dbus.SetZoneBreathSingle(
                 device._device_serial,
-                this.onLogoBreathSingle.bind(this),
-                this.onLogoBreathSingleError.bind(this),
-                color1_rgba.red * 255, color1_rgba.green * 255, color1_rgba.blue * 255,                
+                zone,
+                this.onZoneBreathSingle.bind(this),
+                this.onZoneBreathSingleError.bind(this),
+                color1_rgba.red * 255, color1_rgba.green * 255, color1_rgba.blue * 255,
             );
         }
         else if (effect_index === 3) {//breathe dual
-            let color1_rgba = this._pick_color_button1.get_rgba();
-            let color2_rgba = this._pick_color_button2.get_rgba();
-            
-            this._razer_dbus.SetLogoBreathDual(
+            let color1_rgba = pick_color_button1.get_rgba();
+            let color2_rgba = pick_color_button2.get_rgba();
+
+            this._razer_dbus.SetZoneBreathDual(
                 device._device_serial,
-                this.onLogoBreathDual.bind(this),
-                this.onLogoBreathDualError.bind(this),
+                zone,
+                this.onZoneBreathDual.bind(this),
+                this.onZoneBreathDualError.bind(this),
                 color1_rgba.red * 255, color1_rgba.green * 255, color1_rgba.blue * 255,
                 color2_rgba.red * 255, color2_rgba.green * 255 , color2_rgba.blue * 255
             );
         }
         else if (effect_index === 4) {//breathe random
-            this._razer_dbus.SetLogoBreathRandom(
+            this._razer_dbus.SetZoneBreathRandom(
                 device._device_serial,
-                this.onLogoBreathRandom.bind(this),
-                this.onLogoBreathRandomError.bind(this)
+                zone,
+                this.onZoneBreathRandom.bind(this),
+                this.onZoneBreathRandomError.bind(this)
             );
         }
         else if (effect_index === 5) {//spectrum
-            this._razer_dbus.SetLogoSpectrum(
+            this._razer_dbus.SetZoneSpectrum(
                 device._device_serial,
-                this.onLogoSpectrum.bind(this),
-                this.onLogoSpectrumError.bind(this)
-            );                    
+                zone,
+                this.onZoneSpectrum.bind(this),
+                this.onZoneSpectrumError.bind(this)
+            );
         }
         else if (effect_index === 6) {//reactive
-            let color1_rgba = this._pick_color_button1.get_rgba();
-            
-            this._razer_dbus.SetLogoReactive(
+            let color1_rgba = pick_color_button1.get_rgba();
+
+            this._razer_dbus.SetZoneReactive(
                 device._device_serial,
-                this.onLogoReactive.bind(this),
-                this.onLogoReactiveError.bind(this),
-                color1_rgba.red * 255, color1_rgba.green * 255, color1_rgba.blue * 255, 255               
+                zone,
+                this.onZoneReactive.bind(this),
+                this.onZoneReactiveError.bind(this),
+                color1_rgba.red * 255, color1_rgba.green * 255, color1_rgba.blue * 255, 255
             );
         }
     }
@@ -247,53 +290,55 @@ export const RgbPageHandler = class RgbPageHandler {
         if (selected_device_name === null) return null;
         return this._razerpuppyPrefs.getDetectedDeviceByName(selected_device_name);
     }
-    onLogoBreathDual(_device_serial) {
+    onZoneBreathDual(_device_serial) {
     }
-    onLogoBreathDualError(device_serial, error) {
-        console.error(`onLogoBreathDualError ${device_serial} ${error}`);
+    onZoneBreathDualError(device_serial, error) {
+        console.error(`onZoneBreathDualError ${device_serial} ${error}`);
     }
-    onLogoBreathRandom(_device_serial) {
+    onZoneBreathRandom(_device_serial) {
     }
-    onLogoBreathRandomError(device_serial, error) {
-        console.error(`onLogoBreathRandomError ${device_serial} ${error}`);
+    onZoneBreathRandomError(device_serial, error) {
+        console.error(`onZoneBreathRandomError ${device_serial} ${error}`);
     }
-    onLogoBreathSingle(_device_serial) {        
+    onZoneBreathSingle(_device_serial) {
     }
-    onLogoBreathSingleError(device_serial, error) {
-        console.error(`onLogoBreathSingleError ${device_serial} ${error}`);
+    onZoneBreathSingleError(device_serial, error) {
+        console.error(`onZoneBreathSingleError ${device_serial} ${error}`);
     }
-    onLogoBrightness(_device_serial) {
+    onZoneBrightnessWritten(_device_serial) {
     }
-    onLogoBrightnessError(device_serial, error) {
-        console.error(`onLogoBrightnessError ${device_serial} ${error}`);
+    onZoneBrightnessWrittenError(device_serial, error) {
+        console.error(`onZoneBrightnessWrittenError ${device_serial} ${error}`);
     }
-    onLogoNone(_device_serial) {
+    onZoneNone(_device_serial) {
     }
-    onLogoNoneError(device_serial, error) {
-        console.error(`onLogoNoneError ${device_serial} ${error}`);
+    onZoneNoneError(device_serial, error) {
+        console.error(`onZoneNoneError ${device_serial} ${error}`);
     }
-    onLogoReactive(_device_serial) {
+    onZoneReactive(_device_serial) {
     }
-    onLogoReactiveError(device_serial, error) {
-        console.error(`onLogoReactiveError ${device_serial} ${error}`);
+    onZoneReactiveError(device_serial, error) {
+        console.error(`onZoneReactiveError ${device_serial} ${error}`);
     }
-    onLogoSpectrum(_device_serial) {
+    onZoneSpectrum(_device_serial) {
     }
-    onLogoSpectrumError(device_serial, error) {
-        console.error(`onLogoSpectrumError ${device_serial} ${error}`);
+    onZoneSpectrumError(device_serial, error) {
+        console.error(`onZoneSpectrumError ${device_serial} ${error}`);
     }
-    onLogoStatic(_device_serial) {
+    onZoneStatic(_device_serial) {
     }
-    onLogoStaticError(device_serial, error) {
-        console.error(`onLogoStaticError ${device_serial} ${error}`);
+    onZoneStaticError(device_serial, error) {
+        console.error(`onZoneStaticError ${device_serial} ${error}`);
     }
     onDeviceName(device) {
-        this._razerpuppyPrefs.logDevelopment(`RGB Page Device ${device._device_serial} has battery: ${device._lighting_zones.logo.hasEffect}`);
-        if (!device._lighting_zones.logo.hasEffect) return;
-        
-        this._combo_strings.append(device._device_name);   
+        let has_any_zone = Constants.SUPPORTED_LIGHTING_ZONES.some(
+            (zone) => device._lighting_zones[zone.interfaceSuffix]?.hasEffect);
+        this._razerpuppyPrefs.logDevelopment(`RGB Page Device ${device._device_serial} has RGB lighting: ${has_any_zone}`);
+        if (!has_any_zone) return;
+        if (this._added_device_serials.has(device._device_serial)) return;
+        this._added_device_serials.add(device._device_serial);
 
-        this._logoRgbGroup.show();     
+        this._combo_strings.append(device._device_name);
     }
     onDeviceType(_device) {
 

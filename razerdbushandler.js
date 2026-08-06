@@ -1,6 +1,5 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import * as Constants from './constants.js'
 
 function logException(message) {
     console.error(message);
@@ -885,78 +884,6 @@ export class RazerDbusHandler {
         });
     }
     //ZONE LIGHTING END
-
-    //LOGO LIGHT START
-    // Thin wrappers preserving the existing Logo-specific API/behavior,
-    // now implemented in terms of the generic zone methods above.
-    async GetLogoEffect(device_serial, get_logo_callback, get_logo_error_callback) {
-        return this.GetZoneEffect(device_serial, Constants.LIGHTING_ZONES.LOGO, get_logo_callback, get_logo_error_callback);
-    }
-    async GetLogoBrightness(device_serial, get_logo_brightness_callback, get_logo_brightness_error_callback) {
-        return this.GetZoneBrightness(device_serial, Constants.LIGHTING_ZONES.LOGO, get_logo_brightness_callback, get_logo_brightness_error_callback);
-    }
-    async GetLogoEffectColors(device_serial, get_logo_colors_callback, get_logo_colors_error_callback) {
-        return this.GetZoneEffectColors(device_serial, Constants.LIGHTING_ZONES.LOGO, get_logo_colors_callback, get_logo_colors_error_callback);
-    }
-    async SetLogoBreathDual(device_serial,
-        set_logo_breath_dual_callback,
-        set_logo_breath_dual_error_callback,
-        red1, green1, blue1,
-        red2, green2, blue2) {
-        return this.SetZoneBreathDual(device_serial, Constants.LIGHTING_ZONES.LOGO,
-            set_logo_breath_dual_callback, set_logo_breath_dual_error_callback,
-            red1, green1, blue1, red2, green2, blue2);
-    }
-    async SetLogoBreathRandom(device_serial,
-        set_logo_breath_random_callback,
-        set_logo_breath_random_error_callback) {
-        return this.SetZoneBreathRandom(device_serial, Constants.LIGHTING_ZONES.LOGO,
-            set_logo_breath_random_callback, set_logo_breath_random_error_callback);
-    }
-    async SetLogoBreathSingle(device_serial,
-        set_logo_breath_single_callback,
-        set_logo_breath_single_error_callback,
-        red, green, blue) {
-        return this.SetZoneBreathSingle(device_serial, Constants.LIGHTING_ZONES.LOGO,
-            set_logo_breath_single_callback, set_logo_breath_single_error_callback,
-            red, green, blue);
-    }
-    async SetLogoBrightness(device_serial,
-        set_logo_brightness_callback,
-        set_logo_brightness_error_callback,
-        brightness) {
-        return this.SetZoneBrightness(device_serial, Constants.LIGHTING_ZONES.LOGO,
-            set_logo_brightness_callback, set_logo_brightness_error_callback, brightness);
-    }
-    async SetLogoNone(device_serial,
-        set_logo_none_callback,
-        set_logo_none_error_callback) {
-        return this.SetZoneNone(device_serial, Constants.LIGHTING_ZONES.LOGO,
-            set_logo_none_callback, set_logo_none_error_callback);
-    }
-    async SetLogoReactive(device_serial,
-        set_logo_reactive_callback,
-        set_logo_reactive_error_callback,
-        red, green, blue, speed) {
-        return this.SetZoneReactive(device_serial, Constants.LIGHTING_ZONES.LOGO,
-            set_logo_reactive_callback, set_logo_reactive_error_callback,
-            red, green, blue, speed);
-    }
-    async SetLogoSpectrum(device_serial,
-        set_logo_spectrum_callback,
-        set_logo_spectrum_error_callback) {
-        return this.SetZoneSpectrum(device_serial, Constants.LIGHTING_ZONES.LOGO,
-            set_logo_spectrum_callback, set_logo_spectrum_error_callback);
-    }
-    async SetLogoStatic(device_serial,
-        set_logo_static_callback,
-        set_logo_static_error_callback,
-        red, green, blue) {
-        return this.SetZoneStatic(device_serial, Constants.LIGHTING_ZONES.LOGO,
-            set_logo_static_callback, set_logo_static_error_callback,
-            red, green, blue);
-    }
-    //LOGO LIGHT END
 }
 
 
@@ -981,15 +908,14 @@ export class RazerDevice {
     _hotkey_dpi_index = 0;
     _max_dpi = -1;
 
-    //Logo Rgb
-    _brightness = 0;
-    _color1 = [];
-    _color2 = [];
-    _color3 = [];
-    _effect = "";
-    _speed = 0;
-    // Keyed by lowercase zone name (e.g. "logo"), each value is a
-    // capabilities object from RazerPuppyPreferences.probeZoneCapabilities.
+    // Keyed by zone.interfaceSuffix (e.g. "logo", "scroll"). Each value is
+    // a capabilities-plus-state object from
+    // RazerPuppyPreferences.probeZoneCapabilities, with placeholder
+    // effect/brightness/color1/color2/color3 replaced by real values once
+    // RazerPuppyPreferences.fetchZoneState resolves for that zone.
     _lighting_zones = {};
+    // How many zones' fetchZoneState() calls are still in flight for this
+    // device; see RazerPuppyPreferences.zoneFetchSettled.
+    _pending_zone_fetches = 0;
 }
 
