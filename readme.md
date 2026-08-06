@@ -25,7 +25,7 @@ It utilizes [Open Razer](https://openrazer.github.io/) DBus daemon. So make sure
 * Displays list of plugged in Razer mice and their respective on board DPI values.
 * Can select a new DPI from the menu (or with global hotkey).
 * Settings to configure global DPI switch hotkey. This lets the user change the DPI, regardless of the active window.
-* If there is a device with Logo RGB, the color and light effects can be configured in the settings.
+* If there is a device with RGB lighting on its logo and/or scroll wheel, each zone's color and light effects can be configured independently in the settings. An "All LEDs" control is also shown when the device supports it — note this sets every LED on the device at once (see the note below on why this isn't a true third "backlight" zone on some devices).
 * Can set a default device to display power of and a default mice to bind to DPI hotkey.
 
 # Screenshots
@@ -50,7 +50,9 @@ All plugged in razer devices with a battery (not just mice, ie keyboards too) wi
 
 <img src="./.readme/settings_logorgb.png" alt="Alt Text" width="70%" height="70%">
 
-All plugged in Razer devices with a Logo RGB feature will be displayed here. You can select Off / Static / Breathe Single, Dual, Random / Spectrum / Reactive (on scroll) and with 0/1/2 color (depending on what you select) as well as the brightness. It will instantly apply to the device as you change the settings.
+All plugged in Razer devices with an RGB lighting zone (logo and/or scroll wheel) will be displayed here. Once you pick a device, each of its lighting zones gets its own section with an effect (Off / Static / Breathe Single, Dual, Random / Spectrum / Reactive), color(s), and brightness control, applied independently and instantly as you change the settings.
+
+**Note on "All LEDs":** some devices also show an "All LEDs" section. This writes every LED on the device at once (a broadcast effect), so using it will override whatever effect you've set individually on the Logo or Scroll Wheel sections. Several Razer mice have a genuinely separate "backlight" LED zone (the main body glow, distinct from logo/scroll) addressable on its own — but for some models, including the Basilisk V3 Pro 35K, the OpenRazer daemon doesn't currently expose that backlight-specific control, only the all-LEDs broadcast, even though the underlying hardware protocol supports it. That's a gap in OpenRazer itself for those models, not something this extension can work around; it would need to be fixed upstream in the OpenRazer daemon.
 
 
 # Disclaimer

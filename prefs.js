@@ -5,7 +5,7 @@ import * as Constants from './constants.js'
 import * as DpiPageHandler from "./prefsdpipage.js";
 import * as PowerPagehandler from "./prefspowerpage.js"
 import * as AboutPagehandler from "./prefsaboutspage.js"
-import * as LogoRgbPagehandler from "./prefslogorgbpage.js"
+import * as RgbPagehandler from "./prefsrgbpage.js"
 import * as RazerDbusHandler from './razerdbushandler.js'
 
 //glib-compile-schemas schemas/
@@ -27,8 +27,8 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
     this._powerPageHandler = new PowerPagehandler.PowerPageHandler(this);
     this._powerPageHandler.createPage();
 
-    this._logoRgbPageHandler = new LogoRgbPagehandler.LogoRgbPageHandler(this);
-    this._logoRgbPageHandler.createPage();
+    this._rgbPageHandler = new RgbPagehandler.RgbPageHandler(this);
+    this._rgbPageHandler.createPage();
 
     this._aboutPageHandler = new AboutPagehandler.AboutPageHandler(this);
     this._aboutPageHandler.createPage();
@@ -62,9 +62,53 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
     this.logDevelopment(`prefs getDetectedDeviceByName ${device_name} NOT FOUND out of ${this._devices.length} `);
     return null;
   }
+  // Introspects one lighting zone's interface (and its, possibly separate,
+  // brightness interface) and reports which effects/brightness it supports.
+  probeZoneCapabilities(bus_info, zone) {
+    let capabilities = {
+      hasEffect: false,
+      hasStatic: false,
+      hasWave: false,
+      hasSpectrum: false,
+      hasNone: false,
+      hasBreathSingle: false,
+      hasBreathDual: false,
+      hasBreathRandom: false,
+      hasReactive: false,
+      hasBrightness: false,
+      // Placeholder state until fetchZoneState() resolves for real, so
+      // consumers never see a half-initialized zone.
+      effect: "none",
+      brightness: 0,
+      color1: [0, 0, 0],
+      color2: [0, 0, 0],
+      color3: [0, 0, 0],
+    };
+    if (bus_info === null) return capabilities;
+    let bus_zone_interface = bus_info.lookup_interface('razer.device.lighting.' + zone.interfaceSuffix);
+    if (bus_zone_interface !== null) {
+      capabilities.hasEffect = bus_zone_interface.lookup_method(`get${zone.methodPrefix}Effect`) !== null;
+      capabilities.hasStatic = bus_zone_interface.lookup_method(`set${zone.methodPrefix}Static`) !== null;
+      capabilities.hasWave = bus_zone_interface.lookup_method(`set${zone.methodPrefix}Wave`) !== null;
+      capabilities.hasSpectrum = bus_zone_interface.lookup_method(`set${zone.methodPrefix}Spectrum`) !== null;
+      capabilities.hasNone = bus_zone_interface.lookup_method(`set${zone.methodPrefix}None`) !== null;
+      capabilities.hasBreathSingle = bus_zone_interface.lookup_method(`set${zone.methodPrefix}BreathSingle`) !== null;
+      capabilities.hasBreathDual = bus_zone_interface.lookup_method(`set${zone.methodPrefix}BreathDual`) !== null;
+      capabilities.hasBreathRandom = bus_zone_interface.lookup_method(`set${zone.methodPrefix}BreathRandom`) !== null;
+      capabilities.hasReactive = bus_zone_interface.lookup_method(`set${zone.methodPrefix}Reactive`) !== null;
+    }
+    let bus_brightness_interface = bus_info.lookup_interface(zone.brightnessInterface);
+    if (bus_brightness_interface !== null) {
+      capabilities.hasBrightness = bus_brightness_interface.lookup_method(zone.brightnessSet) !== null;
+    }
+    return capabilities;
+  }
   onIntrospect(device_serial, xml) {
     let device = this.getDeviceBySerial(device_serial);
     device._has_get_battery_method = false;
+    for (const zone of Constants.SUPPORTED_LIGHTING_ZONES) {
+      device._lighting_zones[zone.interfaceSuffix] = this.probeZoneCapabilities(null, zone);
+    }
     let bus_info = Gio.DBusNodeInfo.new_for_xml(xml);
     if (bus_info !== null) {
       //Battery Interface
@@ -77,97 +121,113 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
         }
       }
 
-      //RGB Logo Interface
-      let bus_logo_rgb_interface = bus_info.lookup_interface('razer.device.lighting.logo');
-      if (bus_logo_rgb_interface !== null) {
-        this.logDevelopment(`prefs onIntrospect ${device_serial} found logo rgb interface!`);
-        if (bus_logo_rgb_interface.lookup_method('getLogoEffect') !== null) device._has_get_logo_effect_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoStatic') !== null) device._has_logo_static_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoSpectrum') !== null) device._has_logo_spectrum_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoBrightness') !== null) device._has_logo_brightness_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoNone') !== null) device._has_logo_none_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoBreathSingle') !== null) device._has_logo_breathing_single_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoBreathDual') !== null) device._has_logo_breathing_dual_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoReactive') !== null) device._has_logo_reactive_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoBreathRandom') !== null) device._has_logo_breathe_random_method = true;        
+      //RGB lighting zones
+      for (const zone of Constants.SUPPORTED_LIGHTING_ZONES) {
+        device._lighting_zones[zone.interfaceSuffix] = this.probeZoneCapabilities(bus_info, zone);
+        if (device._lighting_zones[zone.interfaceSuffix].hasEffect) {
+          this.logDevelopment(`prefs onIntrospect ${device_serial} found ${zone.interfaceSuffix} rgb interface!`);
+        }
       }
-      //razer.device.lighting.logo
     }
     else
-      this.logDevelopment(`prefs onIntrospect ${device_serial} found NO logo rgb interface!`);
+      this.logDevelopment(`prefs onIntrospect ${device_serial} found NO lighting interfaces!`);
 
     this._razer_dbus.GetDeviceName(device._device_serial,
       this.onDeviceName.bind(this),
       this.onDeviceNameError.bind(this));
   }
-  onLogoEffect(device_serial, effect) {
-    this.logDevelopment(`prefs onLogoEffect [${device_serial} ${effect}]`);
+  // Fetches one zone's current effect/brightness/colors, storing the
+  // result into device._lighting_zones[zone.interfaceSuffix]. Zones fetch
+  // concurrently, so device._pending_zone_fetches tracks how many are
+  // still in flight — the device isn't handed to the RGB page until all
+  // of them have settled (succeeded or failed), so it's never shown with
+  // some zones still at placeholder state.
+  fetchZoneState(device_serial, zone) {
+    this._razer_dbus.GetZoneEffect(device_serial, zone,
+      (serial, effect) => this.onZoneEffect(serial, zone, effect),
+      (serial, error) => this.onZoneEffectError(serial, zone, error));
+  }
+  zoneFetchSettled(device_serial) {
+    let device = this.getDeviceBySerial(device_serial);
+    if (device === null) return;
+    device._pending_zone_fetches = Math.max(0, device._pending_zone_fetches - 1);
+    if (device._pending_zone_fetches === 0) {
+      this._rgbPageHandler.onDeviceName(device);
+    }
+  }
+  onZoneEffect(device_serial, zone, effect) {
+    this.logDevelopment(`prefs onZoneEffect [${device_serial}] [${zone.interfaceSuffix}] [${effect}]`);
 
     try {
       let device = this.getDeviceBySerial(device_serial);
-      device._effect = effect;
-      this._razer_dbus.GetLogoBrightness(device._device_serial,
-        this.onLogoBrightness.bind(this),
-        this.onLogoBrightnessError.bind(this));
+      device._lighting_zones[zone.interfaceSuffix].effect = effect;
+      this._razer_dbus.GetZoneBrightness(device_serial, zone,
+        (serial, brightness) => this.onZoneBrightness(serial, zone, brightness),
+        (serial, error) => this.onZoneBrightnessError(serial, zone, error));
 
     }
     catch (error) {
-      this.logException(`prefs onLogoEffect EXCEPTION [${device_serial}] [${error}]`);
+      this.logException(`prefs onZoneEffect EXCEPTION [${device_serial}] [${zone.interfaceSuffix}] [${error}]`);
+      this.zoneFetchSettled(device_serial);
     }
-        
+
   }
-  onLogoEffectError(device_serial, error) {
-    this.logException(`prefs onLogoEffectError [${device_serial} ${error}]`);
+  onZoneEffectError(device_serial, zone, error) {
+    this.logException(`prefs onZoneEffectError [${device_serial}] [${zone.interfaceSuffix}] [${error}]`);
+    this.zoneFetchSettled(device_serial);
   }
-  onLogoBrightness(device_serial, brightness) {
-    this.logDevelopment(`prefs onLogoBrightness [${device_serial} ${brightness}]`);
+  onZoneBrightness(device_serial, zone, brightness) {
+    this.logDevelopment(`prefs onZoneBrightness [${device_serial}] [${zone.interfaceSuffix}] [${brightness}]`);
 
     try {
       let device = this.getDeviceBySerial(device_serial);
-      device._brightness = brightness;
-      this._razer_dbus.GetLogoEffectColors(device._device_serial,
-        this.onLogoEffectColors.bind(this),
-        this.onLogoEffectColorsError.bind(this));
+      device._lighting_zones[zone.interfaceSuffix].brightness = brightness;
+      this._razer_dbus.GetZoneEffectColors(device_serial, zone,
+        (serial, colors) => this.onZoneEffectColors(serial, zone, colors),
+        (serial, error) => this.onZoneEffectColorsError(serial, zone, error));
 
     }
     catch (error) {
-      this.logException(`prefs onLogoBrightness EXCEPTION [${device_serial}] [${error}]`);
-    }    
+      this.logException(`prefs onZoneBrightness EXCEPTION [${device_serial}] [${zone.interfaceSuffix}] [${error}]`);
+      this.zoneFetchSettled(device_serial);
+    }
   }
-  onLogoBrightnessError(device_serial, error) {
-    this.logException(`prefs onLogoBrightnessError [${device_serial} ${error}]`);
+  onZoneBrightnessError(device_serial, zone, error) {
+    this.logException(`prefs onZoneBrightnessError [${device_serial}] [${zone.interfaceSuffix}] [${error}]`);
+    this.zoneFetchSettled(device_serial);
   }
-  onLogoEffectColors(device_serial, colors_array) {
-    this.logDevelopment(`prefs onLogoEffectColors [${device_serial} ${colors_array.length}]`);    
+  onZoneEffectColors(device_serial, zone, colors_array) {
+    this.logDevelopment(`prefs onZoneEffectColors [${device_serial}] [${zone.interfaceSuffix}] [${colors_array.length}]`);
     try {
-      let device = this.getDeviceBySerial(device_serial);      
-      device._color1 = [0, 0, 0];
-      device._color2 = [0, 0, 0];
-      device._color3 = [0, 0, 0];
+      let device = this.getDeviceBySerial(device_serial);
+      let zone_state = device._lighting_zones[zone.interfaceSuffix];
+      zone_state.color1 = [0, 0, 0];
+      zone_state.color2 = [0, 0, 0];
+      zone_state.color3 = [0, 0, 0];
       if (colors_array.length >= 3) {
-        device._color1[0] = colors_array[0];
-        device._color1[1] = colors_array[1];
-        device._color1[2] = colors_array[2];
+        zone_state.color1[0] = colors_array[0];
+        zone_state.color1[1] = colors_array[1];
+        zone_state.color1[2] = colors_array[2];
       }
       if (colors_array.length >= 6) {
-        device._color2[0] = colors_array[3];
-        device._color2[1] = colors_array[4];
-        device._color2[2] = colors_array[5];
+        zone_state.color2[0] = colors_array[3];
+        zone_state.color2[1] = colors_array[4];
+        zone_state.color2[2] = colors_array[5];
       }
       if (colors_array.length >= 9) {
-        device._color3[0] = colors_array[6];
-        device._color3[1] = colors_array[7];
-        device._color3[2] = colors_array[8];
+        zone_state.color3[0] = colors_array[6];
+        zone_state.color3[1] = colors_array[7];
+        zone_state.color3[2] = colors_array[8];
       }
-              
-      this._logoRgbPageHandler.onDeviceName(device);
     }
     catch (error) {
-      this.logException(`prefs onLogoEffectColors EXCEPTION [${device_serial}] [${error}]`);
+      this.logException(`prefs onZoneEffectColors EXCEPTION [${device_serial}] [${zone.interfaceSuffix}] [${error}]`);
     }
+    this.zoneFetchSettled(device_serial);
   }
-  onLogoEffectColorsError(device_serial, error) {
-    this.logException(`prefs onLogoEffectColorsError [${device_serial} ${error}]`);
+  onZoneEffectColorsError(device_serial, zone, error) {
+    this.logException(`prefs onZoneEffectColorsError [${device_serial}] [${zone.interfaceSuffix}] [${error}]`);
+    this.zoneFetchSettled(device_serial);
   }
   onDeviceList(device_list) {
     this.logDevelopment(`prefs onDeviceList [${device_list}]`);
@@ -203,11 +263,15 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
         this._powerPageHandler.onDeviceName(this._powerPageHandler, device);        
         this._razer_dbus.GetDeviceType(device._device_serial,
           this.onDeviceType.bind(this),
-          this.onDeviceTypeError.bind(this));        
-        if (device._has_logo_brightness_method) {
-          this._razer_dbus.GetLogoEffect(device._device_serial,
-            this.onLogoEffect.bind(this),
-            this.onLogoEffectError.bind(this));
+          this.onDeviceTypeError.bind(this));
+        let zones_to_fetch = Constants.SUPPORTED_LIGHTING_ZONES.filter(
+          (zone) => device._lighting_zones[zone.interfaceSuffix].hasBrightness);
+        device._pending_zone_fetches = zones_to_fetch.length;
+        if (zones_to_fetch.length === 0) {
+          this._rgbPageHandler.onDeviceName(device);
+        }
+        for (const zone of zones_to_fetch) {
+          this.fetchZoneState(device._device_serial, zone);
         }
       }
     }
