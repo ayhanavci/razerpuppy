@@ -62,9 +62,44 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
     this.logDevelopment(`prefs getDetectedDeviceByName ${device_name} NOT FOUND out of ${this._devices.length} `);
     return null;
   }
+  // Introspects one lighting zone's interface (and its, possibly separate,
+  // brightness interface) and reports which effects/brightness it supports.
+  probeZoneCapabilities(bus_info, zone) {
+    let capabilities = {
+      hasEffect: false,
+      hasStatic: false,
+      hasWave: false,
+      hasSpectrum: false,
+      hasNone: false,
+      hasBreathSingle: false,
+      hasBreathDual: false,
+      hasBreathRandom: false,
+      hasReactive: false,
+      hasBrightness: false,
+    };
+    if (bus_info === null) return capabilities;
+    let bus_zone_interface = bus_info.lookup_interface('razer.device.lighting.' + zone.interfaceSuffix);
+    if (bus_zone_interface !== null) {
+      capabilities.hasEffect = bus_zone_interface.lookup_method(`get${zone.methodPrefix}Effect`) !== null;
+      capabilities.hasStatic = bus_zone_interface.lookup_method(`set${zone.methodPrefix}Static`) !== null;
+      capabilities.hasWave = bus_zone_interface.lookup_method(`set${zone.methodPrefix}Wave`) !== null;
+      capabilities.hasSpectrum = bus_zone_interface.lookup_method(`set${zone.methodPrefix}Spectrum`) !== null;
+      capabilities.hasNone = bus_zone_interface.lookup_method(`set${zone.methodPrefix}None`) !== null;
+      capabilities.hasBreathSingle = bus_zone_interface.lookup_method(`set${zone.methodPrefix}BreathSingle`) !== null;
+      capabilities.hasBreathDual = bus_zone_interface.lookup_method(`set${zone.methodPrefix}BreathDual`) !== null;
+      capabilities.hasBreathRandom = bus_zone_interface.lookup_method(`set${zone.methodPrefix}BreathRandom`) !== null;
+      capabilities.hasReactive = bus_zone_interface.lookup_method(`set${zone.methodPrefix}Reactive`) !== null;
+    }
+    let bus_brightness_interface = bus_info.lookup_interface(zone.brightnessInterface);
+    if (bus_brightness_interface !== null) {
+      capabilities.hasBrightness = bus_brightness_interface.lookup_method(zone.brightnessSet) !== null;
+    }
+    return capabilities;
+  }
   onIntrospect(device_serial, xml) {
     let device = this.getDeviceBySerial(device_serial);
     device._has_get_battery_method = false;
+    device._lighting_zones.logo = this.probeZoneCapabilities(null, Constants.LIGHTING_ZONES.LOGO);
     let bus_info = Gio.DBusNodeInfo.new_for_xml(xml);
     if (bus_info !== null) {
       //Battery Interface
@@ -78,20 +113,10 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
       }
 
       //RGB Logo Interface
-      let bus_logo_rgb_interface = bus_info.lookup_interface('razer.device.lighting.logo');
-      if (bus_logo_rgb_interface !== null) {
+      device._lighting_zones.logo = this.probeZoneCapabilities(bus_info, Constants.LIGHTING_ZONES.LOGO);
+      if (device._lighting_zones.logo.hasEffect) {
         this.logDevelopment(`prefs onIntrospect ${device_serial} found logo rgb interface!`);
-        if (bus_logo_rgb_interface.lookup_method('getLogoEffect') !== null) device._has_get_logo_effect_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoStatic') !== null) device._has_logo_static_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoSpectrum') !== null) device._has_logo_spectrum_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoBrightness') !== null) device._has_logo_brightness_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoNone') !== null) device._has_logo_none_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoBreathSingle') !== null) device._has_logo_breathing_single_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoBreathDual') !== null) device._has_logo_breathing_dual_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoReactive') !== null) device._has_logo_reactive_method = true;
-        if (bus_logo_rgb_interface.lookup_method('setLogoBreathRandom') !== null) device._has_logo_breathe_random_method = true;        
       }
-      //razer.device.lighting.logo
     }
     else
       this.logDevelopment(`prefs onIntrospect ${device_serial} found NO logo rgb interface!`);
@@ -204,7 +229,7 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
         this._razer_dbus.GetDeviceType(device._device_serial,
           this.onDeviceType.bind(this),
           this.onDeviceTypeError.bind(this));        
-        if (device._has_logo_brightness_method) {
+        if (device._lighting_zones.logo.hasBrightness) {
           this._razer_dbus.GetLogoEffect(device._device_serial,
             this.onLogoEffect.bind(this),
             this.onLogoEffectError.bind(this));

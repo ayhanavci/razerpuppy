@@ -988,14 +988,8 @@ export class RazerDevice {
     _color3 = [];
     _effect = "";
     _speed = 0;
-    _has_get_logo_effect_method = undefined;
-    _has_logo_static_method = undefined;
-    _has_logo_spectrum_method = undefined;
-    _has_logo_brightness_method = undefined;
-    _has_logo_none_method = undefined;
-    _has_logo_breathing_single_method = undefined;
-    _has_logo_breathing_dual_method = undefined;
-    _has_logo_reactive_method = undefined;
-    _has_logo_breathe_random_method = undefined;
+    // Keyed by lowercase zone name (e.g. "logo"), each value is a
+    // capabilities object from RazerPuppyPreferences.probeZoneCapabilities.
+    _lighting_zones = {};
 }
 

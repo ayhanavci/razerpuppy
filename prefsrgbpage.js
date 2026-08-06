@@ -288,8 +288,8 @@ export const RgbPageHandler = class RgbPageHandler {
         console.error(`onLogoStaticError ${device_serial} ${error}`);
     }
     onDeviceName(device) {
-        this._razerpuppyPrefs.logDevelopment(`RGB Page Device ${device._device_serial} has battery: ${device._has_get_logo_effect_method}`);
-        if (!device._has_get_logo_effect_method) return;
+        this._razerpuppyPrefs.logDevelopment(`RGB Page Device ${device._device_serial} has battery: ${device._lighting_zones.logo.hasEffect}`);
+        if (!device._lighting_zones.logo.hasEffect) return;
         
         this._combo_strings.append(device._device_name);   
 
