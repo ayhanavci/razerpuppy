@@ -1,6 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-//import * as Constants from './constants.js'
+import * as Constants from './constants.js'
 
 function logException(message) {
     console.error(message);
@@ -75,8 +75,8 @@ export class RazerDbusHandler {
             logException(`${log_method_name} new_for_bus error: ${e}`);
         }
     }
-    async GetDeviceLogoLightInterface(device_serial, method) {
-        let log_method_name = "GetDeviceLogoLightInterface";
+    async GetDeviceLightingInterface(device_serial, interface_name, method) {
+        let log_method_name = "GetDeviceLightingInterface";
         try {
             await Gio.DBusProxy.new_for_bus(
                 Gio.BusType.SESSION,
@@ -84,14 +84,14 @@ export class RazerDbusHandler {
                 null,
                 'org.razer',
                 '/org/razer/device/' + device_serial,
-                'razer.device.lighting.logo',
+                interface_name,
                 null,
                 method);
         } catch (e) {
             logException(`${log_method_name} new_for_bus error: ${e}`);
         }
     }
-    
+
     async GetDevices(devicelist_callback, devicelist_error_callback) {
         let log_method_name = "GetDevices";
         await this.GetDeviceInterface((connection, _res, _data) => {
@@ -534,320 +534,427 @@ export class RazerDbusHandler {
             logException(`${log_method_name} new_for_bus error ${device_serial} ${e}`);
         }
     }
-    //LOGO LIGHT START
-    async GetLogoEffect(device_serial, get_logo_callback, get_logo_error_callback) {
-        let log_method_name = "GetLogoEffect";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
+    //ZONE LIGHTING START
+    // Generic per-zone lighting methods, driven by the zone descriptors in
+    // Constants.LIGHTING_ZONES (LOGO, SCROLL, CHROMA, LEFT, RIGHT). Every
+    // zone's effect methods live on 'razer.device.lighting.<interfaceSuffix>'
+    // under a per-zone method prefix (e.g. Logo -> setLogoStatic, none for
+    // Chroma -> setStatic); brightness may live on a different interface
+    // entirely, so it's addressed via the descriptor's own interface/method
+    // names instead of the prefix convention.
+    async GetZoneEffect(device_serial, zone, get_effect_callback, get_effect_error_callback) {
+        let log_method_name = `GetZoneEffect(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
             try {
-                connection.call('getLogoEffect', null,
+                connection.call(`get${zone.methodPrefix}Effect`, null,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, res, __data) => {
                         try {
                             const reply = connection.call_finish(res);
-                            const [logo_effect] = reply.recursiveUnpack();
-                            get_logo_callback(device_serial, logo_effect);
+                            const [effect] = reply.recursiveUnpack();
+                            get_effect_callback(device_serial, effect);
                         }
                         catch (e) {
-                            logException(`${log_method_name} connection.call [${e.message}] EXCEPTION: ${e}`);
-                            get_logo_error_callback(device_serial, e);
+                            logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
+                            get_effect_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
-                logException(`${log_method_name} isCharging EXCEPTION: ${e}`);
-                get_logo_error_callback(device_serial, e);
+                logException(`${log_method_name} EXCEPTION: ${e}`);
+                get_effect_error_callback(device_serial, e);
             }
 
         });
     }
-    async GetLogoBrightness(device_serial, get_logo_brightness_callback, get_logo_brightness_error_callback) {
-        let log_method_name = "GetLogoBrightness";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
+    async GetZoneBrightness(device_serial, zone, get_brightness_callback, get_brightness_error_callback) {
+        let log_method_name = `GetZoneBrightness(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, zone.brightnessInterface, (connection, _res, _data) => {
             try {
-                connection.call('getLogoBrightness', null,
+                connection.call(zone.brightnessGet, null,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, res, __data) => {
                         try {
                             const reply = connection.call_finish(res);
-                            const [logo_brightness] = reply.recursiveUnpack();
-                            get_logo_brightness_callback(device_serial, logo_brightness);
+                            const [brightness] = reply.recursiveUnpack();
+                            get_brightness_callback(device_serial, brightness);
                         }
                         catch (e) {
-                            let errorCode = Gio.DBusError.get_remote_error(e);
-                            logException(`${log_method_name} connection.call [${e.message}] ${errorCode} EXCEPTION: ${e}`);
-                            get_logo_brightness_error_callback(device_serial, e);
+                            logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
+                            get_brightness_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
-                logException(`${log_method_name} isCharging EXCEPTION: ${e}`);
-                get_logo_brightness_error_callback(device_serial, e);
+                logException(`${log_method_name} EXCEPTION: ${e}`);
+                get_brightness_error_callback(device_serial, e);
             }
 
         });
     }
-    async GetLogoEffectColors(device_serial, get_logo_colors_callback, get_logo_colors_error_callback) {
-        let log_method_name = "GetLogoBrightness";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
+    async GetZoneEffectColors(device_serial, zone, get_colors_callback, get_colors_error_callback) {
+        let log_method_name = `GetZoneEffectColors(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
             try {
-                connection.call('getLogoEffectColors', null,
+                connection.call(`get${zone.methodPrefix}EffectColors`, null,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, res, __data) => {
                         try {
                             const reply = connection.call_finish(res);
                             let [colors] = reply.recursiveUnpack();
-                            get_logo_colors_callback(device_serial, colors);
+                            get_colors_callback(device_serial, colors);
                         }
                         catch (e) {
                             logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
-                            get_logo_colors_error_callback(device_serial, e);
+                            get_colors_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
-                logException(`${log_method_name} isCharging EXCEPTION: ${e}`);
-                get_logo_colors_error_callback(device_serial, e);
+                logException(`${log_method_name} EXCEPTION: ${e}`);
+                get_colors_error_callback(device_serial, e);
             }
         });
     }
-    async SetLogoBreathDual(device_serial,
-        set_logo_breath_dual_callback,
-        set_logo_breath_dual_error_callback,
+    async SetZoneBreathDual(device_serial, zone,
+        set_breath_dual_callback,
+        set_breath_dual_error_callback,
         red1, green1, blue1,
         red2, green2, blue2) {
-        let log_method_name = "SetLogoBreathDual";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
+        let log_method_name = `SetZoneBreathDual(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
             try {
                 const parameters = new GLib.Variant('(yyyyyy)', [
                     red1, green1, blue1,
                     red2, green2, blue2,
                 ]);
 
-                connection.call('setLogoBreathDual', parameters,
+                connection.call(`set${zone.methodPrefix}BreathDual`, parameters,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, __res, __data) => {
                         try {
 
-                            set_logo_breath_dual_callback(device_serial);
+                            set_breath_dual_callback(device_serial);
                         }
                         catch (e) {
                             logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
-                            set_logo_breath_dual_error_callback(device_serial, e);
+                            set_breath_dual_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
                 logException(`${log_method_name} EXCEPTION: ${e}`);
-                set_logo_breath_dual_error_callback(device_serial, e);
+                set_breath_dual_error_callback(device_serial, e);
             }
 
         });
     }
-    async SetLogoBreathRandom(device_serial,
-        set_logo_breath_random_callback,
-        set_logo_breath_random_error_callback) {
-        let log_method_name = "SetLogoBreathRandom";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
-            try {                        
-                connection.call('setLogoBreathRandom', null,
+    async SetZoneBreathRandom(device_serial, zone,
+        set_breath_random_callback,
+        set_breath_random_error_callback) {
+        let log_method_name = `SetZoneBreathRandom(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
+            try {
+                connection.call(`set${zone.methodPrefix}BreathRandom`, null,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, __res, __data) => {
                         try {
-                            set_logo_breath_random_callback(device_serial);
+                            set_breath_random_callback(device_serial);
                         }
                         catch (e) {
                             logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
-                            set_logo_breath_random_error_callback(device_serial, e);
+                            set_breath_random_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
                 logException(`${log_method_name} EXCEPTION: ${e}`);
-                set_logo_breath_random_error_callback(device_serial, e);
+                set_breath_random_error_callback(device_serial, e);
             }
 
         });
     }
-    async SetLogoBreathSingle(device_serial,
-        set_logo_breath_single_callback,
-        set_logo_breath_single_error_callback,
+    async SetZoneBreathSingle(device_serial, zone,
+        set_breath_single_callback,
+        set_breath_single_error_callback,
         red, green, blue) {
-        let log_method_name = "SetLogoBreathSingle";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
+        let log_method_name = `SetZoneBreathSingle(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
             try {
                 const parameters = new GLib.Variant('(yyy)', [
                     red, green, blue
                 ]);
 
-                connection.call('setLogoBreathSingle', parameters,
+                connection.call(`set${zone.methodPrefix}BreathSingle`, parameters,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, __res, __data) => {
                         try {
-                            set_logo_breath_single_callback(device_serial);
+                            set_breath_single_callback(device_serial);
                         }
                         catch (e) {
                             logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
-                            set_logo_breath_single_error_callback(device_serial, e);
+                            set_breath_single_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
                 logException(`${log_method_name} EXCEPTION: ${e}`);
-                set_logo_breath_single_error_callback(device_serial, e);
+                set_breath_single_error_callback(device_serial, e);
             }
 
         });
     }
-    async SetLogoBrightness(device_serial,
-        set_logo_brightness_callback,
-        set_logo_brightness_error_callback,
+    async SetZoneBrightness(device_serial, zone,
+        set_brightness_callback,
+        set_brightness_error_callback,
         brightness) {
-        let log_method_name = "SetLogoBrightness";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
+        let log_method_name = `SetZoneBrightness(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, zone.brightnessInterface, (connection, _res, _data) => {
             try {
                 const parameters = new GLib.Variant('(d)', [brightness]);
 
-                connection.call('setLogoBrightness', parameters,
+                connection.call(zone.brightnessSet, parameters,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, __res, __data) => {
                         try {
-                            set_logo_brightness_callback(device_serial);
+                            set_brightness_callback(device_serial);
                         }
                         catch (e) {
                             logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
-                            set_logo_brightness_error_callback(device_serial, e);
+                            set_brightness_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
                 logException(`${log_method_name} EXCEPTION: ${e}`);
-                set_logo_brightness_error_callback(device_serial, e);
+                set_brightness_error_callback(device_serial, e);
             }
 
         });
     }
-    async SetLogoNone(device_serial,
-        set_logo_none_callback,
-        set_logo_none_error_callback) {
-        let log_method_name = "SetLogoNone";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
-            try {                        
-                connection.call('setLogoNone', null,
+    async SetZoneNone(device_serial, zone,
+        set_none_callback,
+        set_none_error_callback) {
+        let log_method_name = `SetZoneNone(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
+            try {
+                connection.call(`set${zone.methodPrefix}None`, null,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, __res, __data) => {
                         try {
-                            set_logo_none_callback(device_serial);
+                            set_none_callback(device_serial);
                         }
                         catch (e) {
                             logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
-                            set_logo_none_error_callback(device_serial, e);
+                            set_none_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
                 logException(`${log_method_name} EXCEPTION: ${e}`);
-                set_logo_none_error_callback(device_serial, e);
+                set_none_error_callback(device_serial, e);
             }
 
         });
     }
-    async SetLogoReactive(device_serial,
-        set_logo_reactive_callback,
-        set_logo_reactive_error_callback,
+    async SetZoneReactive(device_serial, zone,
+        set_reactive_callback,
+        set_reactive_error_callback,
         red, green, blue, speed) {
-        let log_method_name = "SetLogoReactive";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
+        let log_method_name = `SetZoneReactive(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
             try {
                 const parameters = new GLib.Variant('(yyyy)', [
                     red, green, blue, speed
                 ]);
 
-                connection.call('setLogoReactive', parameters,
+                connection.call(`set${zone.methodPrefix}Reactive`, parameters,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, __res, __data) => {
                         try {
-                            set_logo_reactive_callback(device_serial);
+                            set_reactive_callback(device_serial);
                         }
                         catch (e) {
                             logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
-                            set_logo_reactive_error_callback(device_serial, e);
+                            set_reactive_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
                 logException(`${log_method_name} EXCEPTION: ${e}`);
-                set_logo_reactive_error_callback(device_serial, e);
+                set_reactive_error_callback(device_serial, e);
             }
 
         });
 
     }
-    async SetLogoSpectrum(device_serial,
-        set_logo_spectrum_callback,
-        set_logo_spectrum_error_callback) {
-        let log_method_name = "SetLogoSpectrum";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
-            try {                        
-                connection.call('setLogoSpectrum', null,
+    async SetZoneSpectrum(device_serial, zone,
+        set_spectrum_callback,
+        set_spectrum_error_callback) {
+        let log_method_name = `SetZoneSpectrum(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
+            try {
+                connection.call(`set${zone.methodPrefix}Spectrum`, null,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, __res, __data) => {
                         try {
-                            set_logo_spectrum_callback(device_serial);
+                            set_spectrum_callback(device_serial);
                         }
                         catch (e) {
                             logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
-                            set_logo_spectrum_error_callback(device_serial, e);
+                            set_spectrum_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
                 logException(`${log_method_name} EXCEPTION: ${e}`);
-                set_logo_spectrum_error_callback(device_serial, e);
+                set_spectrum_error_callback(device_serial, e);
             }
 
         });
 
     }
-    async SetLogoStatic(device_serial,
-        set_logo_static_callback,
-        set_logo_static_error_callback,
+    async SetZoneStatic(device_serial, zone,
+        set_static_callback,
+        set_static_error_callback,
         red, green, blue) {
-        let log_method_name = "SetLogoStatic";
-        await this.GetDeviceLogoLightInterface(device_serial, (connection, _res, _data) => {
+        let log_method_name = `SetZoneStatic(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
             try {
                 const parameters = new GLib.Variant('(yyy)', [
                     red, green, blue
                 ]);
 
-                connection.call('setLogoStatic', parameters,
+                connection.call(`set${zone.methodPrefix}Static`, parameters,
                     Gio.DBusCallFlags.NONE, -1, null,
                     (_source_object, __res, __data) => {
                         try {
-                            set_logo_static_callback(device_serial);
+                            set_static_callback(device_serial);
                         }
                         catch (e) {
                             logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
-                            set_logo_static_error_callback(device_serial, e);
+                            set_static_error_callback(device_serial, e);
                         }
 
                     });
             }
             catch (e) {
                 logException(`${log_method_name} EXCEPTION: ${e}`);
-                set_logo_static_error_callback(device_serial, e);
+                set_static_error_callback(device_serial, e);
             }
 
         });
+    }
+    async SetZoneWave(device_serial, zone,
+        set_wave_callback,
+        set_wave_error_callback,
+        direction) {
+        let log_method_name = `SetZoneWave(${zone.interfaceSuffix})`;
+        await this.GetDeviceLightingInterface(device_serial, 'razer.device.lighting.' + zone.interfaceSuffix, (connection, _res, _data) => {
+            try {
+                const parameters = new GLib.Variant('(i)', [direction]);
+
+                connection.call(`set${zone.methodPrefix}Wave`, parameters,
+                    Gio.DBusCallFlags.NONE, -1, null,
+                    (_source_object, __res, __data) => {
+                        try {
+                            set_wave_callback(device_serial);
+                        }
+                        catch (e) {
+                            logException(`${log_method_name} connection.call EXCEPTION: ${e}`);
+                            set_wave_error_callback(device_serial, e);
+                        }
+
+                    });
+            }
+            catch (e) {
+                logException(`${log_method_name} EXCEPTION: ${e}`);
+                set_wave_error_callback(device_serial, e);
+            }
+
+        });
+    }
+    //ZONE LIGHTING END
+
+    //LOGO LIGHT START
+    // Thin wrappers preserving the existing Logo-specific API/behavior,
+    // now implemented in terms of the generic zone methods above.
+    async GetLogoEffect(device_serial, get_logo_callback, get_logo_error_callback) {
+        return this.GetZoneEffect(device_serial, Constants.LIGHTING_ZONES.LOGO, get_logo_callback, get_logo_error_callback);
+    }
+    async GetLogoBrightness(device_serial, get_logo_brightness_callback, get_logo_brightness_error_callback) {
+        return this.GetZoneBrightness(device_serial, Constants.LIGHTING_ZONES.LOGO, get_logo_brightness_callback, get_logo_brightness_error_callback);
+    }
+    async GetLogoEffectColors(device_serial, get_logo_colors_callback, get_logo_colors_error_callback) {
+        return this.GetZoneEffectColors(device_serial, Constants.LIGHTING_ZONES.LOGO, get_logo_colors_callback, get_logo_colors_error_callback);
+    }
+    async SetLogoBreathDual(device_serial,
+        set_logo_breath_dual_callback,
+        set_logo_breath_dual_error_callback,
+        red1, green1, blue1,
+        red2, green2, blue2) {
+        return this.SetZoneBreathDual(device_serial, Constants.LIGHTING_ZONES.LOGO,
+            set_logo_breath_dual_callback, set_logo_breath_dual_error_callback,
+            red1, green1, blue1, red2, green2, blue2);
+    }
+    async SetLogoBreathRandom(device_serial,
+        set_logo_breath_random_callback,
+        set_logo_breath_random_error_callback) {
+        return this.SetZoneBreathRandom(device_serial, Constants.LIGHTING_ZONES.LOGO,
+            set_logo_breath_random_callback, set_logo_breath_random_error_callback);
+    }
+    async SetLogoBreathSingle(device_serial,
+        set_logo_breath_single_callback,
+        set_logo_breath_single_error_callback,
+        red, green, blue) {
+        return this.SetZoneBreathSingle(device_serial, Constants.LIGHTING_ZONES.LOGO,
+            set_logo_breath_single_callback, set_logo_breath_single_error_callback,
+            red, green, blue);
+    }
+    async SetLogoBrightness(device_serial,
+        set_logo_brightness_callback,
+        set_logo_brightness_error_callback,
+        brightness) {
+        return this.SetZoneBrightness(device_serial, Constants.LIGHTING_ZONES.LOGO,
+            set_logo_brightness_callback, set_logo_brightness_error_callback, brightness);
+    }
+    async SetLogoNone(device_serial,
+        set_logo_none_callback,
+        set_logo_none_error_callback) {
+        return this.SetZoneNone(device_serial, Constants.LIGHTING_ZONES.LOGO,
+            set_logo_none_callback, set_logo_none_error_callback);
+    }
+    async SetLogoReactive(device_serial,
+        set_logo_reactive_callback,
+        set_logo_reactive_error_callback,
+        red, green, blue, speed) {
+        return this.SetZoneReactive(device_serial, Constants.LIGHTING_ZONES.LOGO,
+            set_logo_reactive_callback, set_logo_reactive_error_callback,
+            red, green, blue, speed);
+    }
+    async SetLogoSpectrum(device_serial,
+        set_logo_spectrum_callback,
+        set_logo_spectrum_error_callback) {
+        return this.SetZoneSpectrum(device_serial, Constants.LIGHTING_ZONES.LOGO,
+            set_logo_spectrum_callback, set_logo_spectrum_error_callback);
+    }
+    async SetLogoStatic(device_serial,
+        set_logo_static_callback,
+        set_logo_static_error_callback,
+        red, green, blue) {
+        return this.SetZoneStatic(device_serial, Constants.LIGHTING_ZONES.LOGO,
+            set_logo_static_callback, set_logo_static_error_callback,
+            red, green, blue);
     }
     //LOGO LIGHT END
 }
