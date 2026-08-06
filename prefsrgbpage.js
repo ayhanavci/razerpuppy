@@ -5,7 +5,7 @@ import * as Constants from "./constants.js";
 import { gettext as _, } from "resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js";
 import * as RazerDbusHandler from './razerdbushandler.js'
     
-export const LogoRgbPageHandler = class AboutPageHandler {
+export const RgbPageHandler = class RgbPageHandler {
     constructor(razerpuppyPrefs) {
         this._razerpuppyPrefs = razerpuppyPrefs;
         this._window = razerpuppyPrefs._window;
@@ -14,8 +14,8 @@ export const LogoRgbPageHandler = class AboutPageHandler {
     createPage() {
         this._razer_dbus = new RazerDbusHandler.RazerDbusHandler();        
         this._logoRgbPrefPage = new Adw.PreferencesPage();
-        this._logoRgbPrefPage.title = _("Logo RGB");
-        this._logoRgbPrefPage.icon_name = Constants.ICON_LOGO_RGB;
+        this._logoRgbPrefPage.title = _("RGB Lighting");
+        this._logoRgbPrefPage.icon_name = Constants.ICON_RGB_LIGHTING;
 
         this._window.add(this._logoRgbPrefPage);
         this._rows = [];

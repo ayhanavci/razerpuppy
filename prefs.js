@@ -5,7 +5,7 @@ import * as Constants from './constants.js'
 import * as DpiPageHandler from "./prefsdpipage.js";
 import * as PowerPagehandler from "./prefspowerpage.js"
 import * as AboutPagehandler from "./prefsaboutspage.js"
-import * as LogoRgbPagehandler from "./prefslogorgbpage.js"
+import * as RgbPagehandler from "./prefsrgbpage.js"
 import * as RazerDbusHandler from './razerdbushandler.js'
 
 //glib-compile-schemas schemas/
@@ -27,8 +27,8 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
     this._powerPageHandler = new PowerPagehandler.PowerPageHandler(this);
     this._powerPageHandler.createPage();
 
-    this._logoRgbPageHandler = new LogoRgbPagehandler.LogoRgbPageHandler(this);
-    this._logoRgbPageHandler.createPage();
+    this._rgbPageHandler = new RgbPagehandler.RgbPageHandler(this);
+    this._rgbPageHandler.createPage();
 
     this._aboutPageHandler = new AboutPagehandler.AboutPageHandler(this);
     this._aboutPageHandler.createPage();
@@ -160,7 +160,7 @@ export default class RazerPuppyPreferences extends ExtensionPreferences {
         device._color3[2] = colors_array[8];
       }
               
-      this._logoRgbPageHandler.onDeviceName(device);
+      this._rgbPageHandler.onDeviceName(device);
     }
     catch (error) {
       this.logException(`prefs onLogoEffectColors EXCEPTION [${device_serial}] [${error}]`);
