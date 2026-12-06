@@ -16,7 +16,7 @@ It utilizes [Open Razer](https://openrazer.github.io/) DBus daemon. So make sure
 <img src="./.readme/full_screenshot.png" alt="Alt Text" width="100%" height="100%">
 
 # Requirements
-1. [Gnome 46,47 or 48](https://gnome.org/) 
+1. [Gnome 46, 47, 48 or 51](https://gnome.org/)
 2. [Open Razer](https://openrazer.github.io/#download) 
 
 # Features 
